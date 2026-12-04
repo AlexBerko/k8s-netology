@@ -1,0 +1,206 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-v1
+data:
+  index.html: |
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <title>Settings from ConfigMap!</title>
+    </head>
+    <body>
+      <h1>This is v1 page</h1>
+    </body>
+    </html>
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-v2
+data:
+  index.html: |
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <title>Settings from ConfigMap!</title>
+    </head>
+    <body>
+      <h1>This is v2 page</h1>
+    </body>
+    </html>
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-v1
+  labels:
+    app: nginx
+    version: v1
+spec:
+  replicas: 5
+  selector:
+    matchLabels:
+      app1: nginx
+      app2: multitool
+      version: v1
+  template:
+    metadata:
+      labels:
+        app1: nginx
+        app2: multitool
+        version: v1
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.19
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /usr/share/nginx/html/index.html
+          subPath: index.html
+      - name: multitool
+        image: wbitt/network-multitool:3.24
+        env:
+        - name: HTTP_PORT
+          value: "8080"
+        - name: HTTPS_PORT
+          value: "8443"
+        ports:
+        - containerPort: 8080
+      
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: nginx-v1
+          items:
+          - key: index.html
+            path: index.html
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-v2
+  labels:
+    app: nginx
+    version: v2
+spec:
+  replicas: 5
+  selector:
+    matchLabels:
+      app1: nginx
+      app2: multitool
+      version: v2
+  template:
+    metadata:
+      labels:
+        app1: nginx
+        app2: multitool
+        version: v2
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.20
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /usr/share/nginx/html/index.html
+          subPath: index.html
+      - name: multitool
+        image: wbitt/network-multitool:3.24
+        env:
+        - name: HTTP_PORT
+          value: "8080"
+        - name: HTTPS_PORT
+          value: "8443"
+        ports:
+        - containerPort: 8080
+      
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: nginx-v2
+          items:
+          - key: index.html
+            path: index.html
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-v1
+spec:
+  selector:
+      app1: nginx
+      app2: multitool
+      version: v1
+  ports:
+    - name: multitool
+      protocol: TCP
+      port: 80
+      targetPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-v2
+spec:
+  selector:
+      app1: nginx
+      app2: multitool
+      version: v2
+  ports:
+    - name: multitool
+      protocol: TCP
+      port: 80
+      targetPort: 80
+    
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nginx-v1
+  annotations: 
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: my-app.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: nginx-v1
+            port:
+              number: 80
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nginx-v2
+  annotations: 
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/canary: "true"
+    nginx.ingress.kubernetes.io/canary-weight: "50"
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: my-app.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: nginx-v2
+            port:
+              number: 80
